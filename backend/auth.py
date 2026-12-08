@@ -9,7 +9,7 @@ from .db import db, now
 
 auth_bp = Blueprint("auth", __name__)
 
-PUBLIC = {"/login", "/api/login", "/api/logout"}
+PUBLIC = {"/", "/login", "/api/login", "/api/logout"}
 ROLE_RANK = {"viewer": 0, "staff": 1, "admin": 2}
 
 

@@ -65,7 +65,8 @@ class TestAuthAndRBAC(BaseRouteTest):
     def test_public_and_unauthenticated(self):
         self.assertEqual(self.client.get("/login").status_code, 200)
         r = self.client.get("/")
-        self.assertEqual(r.status_code, 401)
+        self.assertEqual(r.status_code, 302)
+        self.assertTrue(r.headers["Location"].endswith("/login"))
 
         # Every protected endpoint must return 401 when unauthenticated
         protected = [
