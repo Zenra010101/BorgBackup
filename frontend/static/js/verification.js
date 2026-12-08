@@ -37,7 +37,7 @@ async function loadVerification() {
   $('#vAvgRTO').textContent = avgRTO != null ? fmtSeconds(avgRTO) : '—';
   $('#vRestoreTested').textContent = `${restoreTested} / ${data.length}`;
 
-  $('#verificationRows').innerHTML = data.map(r => `
+  renderPagedTable('verificationRows', data, r => `
     <tr>
       <td class="mono small">${esc(r.archive)}</td>
       <td>${esc(r.job_name)}</td>
@@ -64,7 +64,7 @@ async function loadVerification() {
             onclick="runRestoreTest(${r.id})"><i class="bi bi-play-circle"></i></button>
         ` : '<span class="text-secondary small">—</span>'}
       </td>
-    </tr>`).join('') || '<tr><td colspan="9" class="text-center text-secondary">No backups</td></tr>';
+    </tr>`, '<tr><td colspan="9" class="text-center text-secondary">No backups</td></tr>');
 
   loadAuditLogs();
 }
@@ -72,18 +72,17 @@ async function loadVerification() {
 async function loadAuditLogs() {
   const logs = await api('/api/verification/audit-logs');
   if (!Array.isArray(logs)) {
-    $('#auditRows').innerHTML = '<tr><td colspan="5" class="text-center text-secondary">No access</td></tr>';
+    renderPagedTable('auditRows', [], () => '', '<tr><td colspan="5" class="text-center text-secondary">No access</td></tr>');
     return;
   }
-  $('#auditRows').innerHTML = logs.map(a => `
+  renderPagedTable('auditRows', logs, a => `
     <tr>
-      <td class="mono small">${esc(a.archive || `#${a.backup_id}`)}</td>
+      <td class="mono small">${esc(a.archive || (a.backup_id ? '#' + a.backup_id : '—'))}</td>
       <td>${vBadge(a.status)}</td>
       <td><span class="badge border text-secondary">${esc(a.category)}</span></td>
       <td class="small text-secondary">${esc(a.details || '—')}</td>
       <td class="small">${fmtDT(a.checked_at)}</td>
-    </tr>`).join('') ||
-    '<tr><td colspan="5" class="text-center text-secondary">No audit entries yet</td></tr>';
+    </tr>`, '<tr><td colspan="5" class="text-center text-secondary">No audit entries yet</td></tr>');
 }
 
 async function verifyAndRefreshVDash(id) {

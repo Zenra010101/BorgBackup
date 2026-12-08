@@ -133,7 +133,13 @@ def measure_restore(backup_id, target_path, user_id=None):
     if not backup:
         conn.close()
         return {"rc": -1, "error": "backup not found"}
-    job = conn.execute("SELECT * FROM jobs WHERE id=?", (backup["job_id"],)).fetchone()
+    job = conn.execute(
+        "SELECT j.*, r.path AS repo_path FROM jobs j JOIN repos r ON r.id=j.repo_id WHERE j.id=?",
+        (backup["job_id"],),
+    ).fetchone()
+    if not job:
+        conn.close()
+        return {"rc": -1, "error": "job or repository not found"}
     iso_target = os.path.join(RESTORE_ROOT, f"test_{backup_id}_{int(ttime.time())}")
     os.makedirs(iso_target, exist_ok=True)
     start = ttime.time()

@@ -20,6 +20,51 @@ const api = async (url, method = 'GET', body, quiet = false) => {
 const fmtSize = b => b ? (b / 1024 / 1024).toFixed(1) + ' MB' : '—';
 const fmtDT = s => s || '—';
 
+const _tableState = {};
+function renderPagedTable(tbodyId, rows, renderRow, emptyHtml, pageSize = 10) {
+  const tbody = document.getElementById(tbodyId);
+  if (!tbody) return;
+  const st = (_tableState[tbodyId] ||= { page: 1 });
+  st.rows = rows;
+  st.renderRow = renderRow;
+  st.emptyHtml = emptyHtml;
+  st.pageSize = pageSize;
+
+  const total = rows.length;
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  st.page = Math.min(Math.max(1, st.page), totalPages);
+  const start = (st.page - 1) * pageSize;
+  const slice = rows.slice(start, start + pageSize);
+
+  tbody.innerHTML = slice.length ? slice.map(renderRow).join('') : emptyHtml;
+
+  const wrap = tbody.closest('.table-responsive');
+  const card = wrap?.closest('.card');
+  if (!card) return;
+  let pager = card.querySelector(`.table-pager[data-for="${tbodyId}"]`);
+  if (!pager) {
+    pager = document.createElement('div');
+    pager.className = 'card-footer d-flex justify-content-between align-items-center py-2 table-pager';
+    pager.dataset.for = tbodyId;
+    wrap.insertAdjacentElement('afterend', pager);
+  }
+  const from = total ? start + 1 : 0;
+  const to = Math.min(start + pageSize, total);
+  pager.innerHTML = `
+    <span class="text-secondary small">Showing ${from}–${to} of ${total}</span>
+    <div class="btn-group btn-group-sm">
+      <button class="btn btn-outline-secondary" data-dir="-1" ${st.page <= 1 ? 'disabled' : ''}>Prev</button>
+      <span class="btn btn-outline-secondary disabled">Page ${st.page} / ${totalPages}</span>
+      <button class="btn btn-outline-secondary" data-dir="1" ${st.page >= totalPages ? 'disabled' : ''}>Next</button>
+    </div>`;
+  pager.querySelectorAll('button[data-dir]').forEach(btn => {
+    btn.onclick = () => {
+      st.page += Number(btn.dataset.dir);
+      renderPagedTable(tbodyId, st.rows, st.renderRow, st.emptyHtml, st.pageSize);
+    };
+  });
+}
+
 // ---- session / RBAC -------------------------------------------------------
 const RANK = { viewer: 0, staff: 1, admin: 2 };
 const ROLE_HELP = { viewer: 'read-only', staff: 'operator', admin: 'administrator' };
@@ -43,13 +88,13 @@ async function loadStats() {
 
 async function loadRepos() {
   const repos = await api('/api/repos');
-  $('#repoRows').innerHTML = repos.map(r => `
+  renderPagedTable('repoRows', repos, r => `
     <tr><td>${esc(r.name)}</td><td class="mono">${esc(r.path)}</td><td>${esc(r.encryption)}</td>
       <td>${r.jobs}</td><td>${fmtDT(r.last_check)}</td>
       <td class="text-nowrap">
         ${can('staff') ? `<button class="btn btn-sm btn-outline-info" title="Check" onclick="checkRepo(${r.id})"><i class="bi bi-shield-check"></i></button>` : ''}
         ${can('admin') ? `<button class="btn btn-sm btn-outline-danger" title="Delete" onclick="delRepo(${r.id})"><i class="bi bi-trash"></i></button>` : ''}
-      </td></tr>`).join('') || '<tr><td colspan="6" class="text-center text-secondary">No repositories yet</td></tr>';
+      </td></tr>`, '<tr><td colspan="6" class="text-center text-secondary">No repositories yet</td></tr>');
   $('#jobForm [name=repo_id]').innerHTML =
     repos.map(r => `<option value="${r.id}">${esc(r.name)} (${esc(r.path)})</option>`).join('');
 }
@@ -61,7 +106,7 @@ function jobRunBtn(j) {
 
 async function loadJobs() {
   const jobs = await api('/api/jobs');
-  $('#jobRows').innerHTML = jobs.map(j => `
+  renderPagedTable('jobRows', jobs, j => `
     <tr><td>${esc(j.name)}</td><td>#${j.repo_id}</td><td class="mono">${esc(j.source_path)}</td>
       <td>${esc(j.compression)}</td><td>${fmtDT(j.last_run)}</td>
       <td><span class="badge badge-${esc(j.last_status || 'idle')}">${esc(j.last_status || 'idle')}</span></td>
@@ -69,7 +114,7 @@ async function loadJobs() {
         ${can('staff') ? `${jobRunBtn(j)}
         <button class="btn btn-sm btn-outline-secondary" title="Archives" onclick="archives(${j.id})"><i class="bi bi-list"></i></button>
         <button class="btn btn-sm btn-outline-danger" title="Delete" onclick="delJob(${j.id})"><i class="bi bi-trash"></i></button>` : '<span class="text-secondary small">—</span>'}
-      </td></tr>`).join('') || '<tr><td colspan="7" class="text-center text-secondary">No jobs yet</td></tr>';
+      </td></tr>`, '<tr><td colspan="7" class="text-center text-secondary">No jobs yet</td></tr>');
 }
 
 function backupVerifyBtn(b) {
@@ -86,7 +131,7 @@ function backupRestoreBtn(b) {
 
 async function loadBackups() {
   const backups = await api('/api/backups');
-  $('#backupRows').innerHTML = backups.map(b => `
+  renderPagedTable('backupRows', backups, b => `
     <tr><td class="mono">${esc(b.archive)}</td><td>${esc(b.job_name)}</td>
       <td>${fmtDT(b.started_at)}</td><td>${fmtDT(b.finished_at)}</td>
       <td>${fmtSize(b.size_bytes)}</td>
@@ -96,7 +141,7 @@ async function loadBackups() {
         ${can('staff') ? `<button class="btn btn-sm btn-outline-info" title="Log" onclick="showLog(${b.id})"><i class="bi bi-terminal"></i></button>
         ${backupVerifyBtn(b)}
         ${backupRestoreBtn(b)}` : '<span class="text-secondary small">—</span>'}
-      </td></tr>`).join('') || '<tr><td colspan="8" class="text-center text-secondary">No backups yet</td></tr>';
+      </td></tr>`, '<tr><td colspan="8" class="text-center text-secondary">No backups yet</td></tr>');
 }
 
 async function checkRepo(id) {
@@ -157,21 +202,21 @@ async function loadLogs() {
     if (['OUTDATED', 'INCOMPLETE'].includes(s)) return 'bg-warning text-dark';
     return 'bg-info text-dark';
   };
-  $('#auditLogRows').innerHTML = rows.map(a => `
+  renderPagedTable('auditLogRows', rows, a => `
     <tr>
       <td class="text-nowrap">${fmtDT(a.checked_at)}</td>
       <td><span class="badge bg-secondary">${esc(a.category)}</span></td>
       <td><span class="badge ${badgeFor(a.status)}">${esc(a.status)}</span></td>
       <td class="mono">${esc(a.archive || (a.backup_id ? '#' + a.backup_id : '—'))}</td>
       <td>${esc(a.details || '')}</td>
-    </tr>`).join('') || '<tr><td colspan="5" class="text-center text-secondary">No audit logs yet</td></tr>';
+    </tr>`, '<tr><td colspan="5" class="text-center text-secondary">No audit logs yet</td></tr>');
 }
 
 async function loadUsers() {
   if (!can('admin')) return;
   const users = await api('/api/users');
   if (!Array.isArray(users)) return;
-  $('#userRows').innerHTML = users.map(u => `
+  renderPagedTable('userRows', users, u => `
     <tr><td>${esc(u.username)}${u.id === ME.user_id ? ' <span class="text-secondary small">(you)</span>' : ''}</td>
       <td><select class="form-select form-select-sm bg-body text-light" style="width:auto"
             onchange="setRole(${u.id}, this.value)" ${u.id === ME.user_id ? 'disabled' : ''}>
@@ -181,7 +226,7 @@ async function loadUsers() {
       <td class="text-nowrap">
         <button class="btn btn-sm btn-outline-warning" title="Reset password" data-name="${esc(u.username)}" onclick="resetPw(${u.id}, this)"><i class="bi bi-key"></i></button>
         ${u.id === ME.user_id ? '' : `<button class="btn btn-sm btn-outline-danger" title="Delete" onclick="delUser(${u.id})"><i class="bi bi-trash"></i></button>`}
-      </td></tr>`).join('');
+      </td></tr>`, '<tr><td colspan="5" class="text-center text-secondary">No users</td></tr>');
 }
 
 async function setRole(id, role) {
