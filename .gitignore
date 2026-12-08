@@ -5,7 +5,8 @@ secrets/
 data/
 logs/
 manifests/
-restores/
+restores/*
+!restores/.gitkeep
 .freebuff/
 .idea/
 .env
