@@ -100,6 +100,7 @@ class TestAuthAndRBAC(BaseRouteTest):
             ("GET", "/api/backups/1/log"),
             ("GET", "/api/jobs/1/archives"),
             ("POST", "/api/restore"),
+            ("GET", "/api/backups/1/download"),
             ("GET", "/api/logs"),
             ("GET", "/api/logs/nonexistent.log"),
             ("GET", "/api/verification/dashboard"),
@@ -164,6 +165,7 @@ class TestAuthAndRBAC(BaseRouteTest):
             ("GET", f"/api/backups/{bid}/log"),
             ("GET", f"/api/jobs/{jid}/archives"),
             ("POST", "/api/restore"),
+            ("GET", "/api/backups/1/download"),
             ("GET", "/api/logs"),
             ("GET", "/api/logs/foo.log"),
         ]
@@ -222,6 +224,7 @@ class TestAuthAndRBAC(BaseRouteTest):
              patch.object(borg_routes.subprocess, "run", return_value=MagicMock(returncode=0, stdout="", stderr="")):
             unverified = self.client.post("/api/restore", json={"job_id": jid, "archive": "j1-20260101"})
             self.assertEqual(unverified.status_code, 400)
+            self.assertEqual(self.client.get(f"/api/backups/{bid}/download").status_code, 400)
             conn = sqlite3.connect(borgweb.DB_PATH)
             conn.execute("UPDATE backups SET status='verified' WHERE id=?", (bid,))
             conn.commit()
@@ -230,6 +233,9 @@ class TestAuthAndRBAC(BaseRouteTest):
             self.assertEqual(r.status_code, 200)
             # Item 6: verified defaults to dict even without manifest
             self.assertEqual(r.get_json()["verified"], {"checked": 0, "matched": 0})
+            dl = self.client.get(f"/api/backups/{bid}/download")
+            self.assertEqual(dl.status_code, 200)
+            self.assertEqual(dl.mimetype, "application/zip")
         self.assertEqual(self.client.delete(f"/api/jobs/{jid}").status_code, 200)
 
     def test_admin_rbac(self):

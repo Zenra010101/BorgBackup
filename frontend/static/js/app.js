@@ -129,6 +129,13 @@ function backupRestoreBtn(b) {
   return `<button class="btn btn-sm btn-outline-primary" title="Restore" data-archive="${esc(b.archive)}" data-status="${esc(b.status)}" onclick="restore(${b.job_id}, this)"><i class="bi bi-download"></i></button>`;
 }
 
+function backupDownloadBtn(b) {
+  if (b.status !== 'verified') {
+    return `<button class="btn btn-sm btn-outline-secondary" title="Verify SHA-256 before downloading ZIP" disabled><i class="bi bi-file-earmark-zip"></i></button>`;
+  }
+  return `<button class="btn btn-sm btn-outline-success" title="Download ZIP to device" data-archive="${esc(b.archive)}" data-status="${esc(b.status)}" onclick="downloadBackup(${b.id}, this)"><i class="bi bi-file-earmark-zip"></i></button>`;
+}
+
 async function loadBackups() {
   const backups = await api('/api/backups');
   renderPagedTable('backupRows', backups, b => `
@@ -140,7 +147,8 @@ async function loadBackups() {
       <td class="text-nowrap">
         ${can('staff') ? `<button class="btn btn-sm btn-outline-info" title="Log" onclick="showLog(${b.id})"><i class="bi bi-terminal"></i></button>
         ${backupVerifyBtn(b)}
-        ${backupRestoreBtn(b)}` : '<span class="text-secondary small">—</span>'}
+        ${backupRestoreBtn(b)}
+        ${backupDownloadBtn(b)}` : '<span class="text-secondary small">—</span>'}
       </td></tr>`, '<tr><td colspan="8" class="text-center text-secondary">No backups yet</td></tr>');
 }
 
@@ -191,6 +199,31 @@ function restore(id, el) {
     toast(r.verified ? `Restored to ${r.target}. SHA-256: ${r.verified.matched}/${r.verified.checked} files match`
       : 'Restored to ' + r.target + ' (no manifest to verify)');
   });
+}
+
+async function downloadBackup(id, el) {
+  if (el.dataset.status !== 'verified') {
+    toast('Backup must be SHA-256 verified before downloading', false);
+    return;
+  }
+  const archive = el.dataset.archive;
+  toast('Preparing ZIP download…');
+  const res = await fetch(`/api/backups/${id}/download`);
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    toast(err.error || 'Download failed', false);
+    return;
+  }
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `${archive}.zip`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+  loadLogs();
 }
 
 async function loadLogs() {

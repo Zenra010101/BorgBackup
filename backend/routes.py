@@ -1,12 +1,15 @@
 """Application API routes for repos, jobs, backups, restores, warnings, reports, and verification."""
+import io
 import json
 import os
 import shlex
 import subprocess
+import tempfile
 import threading
+import zipfile
 from datetime import datetime, timezone
 
-from flask import Blueprint, jsonify, redirect, render_template, request, session
+from flask import Blueprint, jsonify, redirect, render_template, request, send_file, session
 from werkzeug.utils import secure_filename
 
 from . import borg_engine, verification
@@ -483,6 +486,63 @@ def api_restore():
               backup_id=brow["id"] if brow else None)
     return jsonify(ok=rc == 0, rc=rc, out=out, err=err, verified=verified,
                    target=target)
+
+
+@main_bp.get("/api/backups/<int:bid>/download")
+def api_backup_download(bid):
+    """Extract a verified backup into a temp dir and stream it as a ZIP download."""
+    err = _require("staff")
+    if err:
+        return err
+    row = db().execute(
+        "SELECT b.*, j.repo_id, r.path AS repo_path FROM backups b"
+        " JOIN jobs j ON j.id=b.job_id JOIN repos r ON r.id=j.repo_id WHERE b.id=?",
+        (bid,),
+    ).fetchone()
+    if not row:
+        return jsonify(error="backup not found"), 404
+    if row["status"] != "verified":
+        return jsonify(error="backup must be SHA-256 verified before downloading"), 400
+    archive = row["archive"]
+    with tempfile.TemporaryDirectory() as tmpdir:
+        if _WSL:
+            wsl_target = borg_engine.to_borg_path(tmpdir)
+            inner = (
+                f"cd {shlex.quote(wsl_target)} && "
+                f"borg extract {shlex.quote(borg_engine.to_borg_path(row['repo_path']))}::"
+                f"{shlex.quote(archive)}"
+            )
+            proc = subprocess.run(
+                ["wsl", "bash", "-c", inner],
+                capture_output=True, text=True, timeout=3600,
+                env={**os.environ,
+                     "BORG_PASSPHRASE": borg_engine.repo_passphrase(row["repo_id"]),
+                     "BORG_UNKNOWN_UNENCRYPTED_REPO_ACCESS_IS_OK": "yes"},
+            )
+            rc, out, berr = proc.returncode, proc.stdout, proc.stderr
+        else:
+            rc, out, berr = borg_engine.borg(
+                "extract", f"{borg_engine.to_borg_path(row['repo_path'])}::{archive}",
+                passphrase=borg_engine.repo_passphrase(row["repo_id"]), cwd=tmpdir,
+            )
+        if rc != 0:
+            log_audit("restore", "FAILED",
+                      f"[{session.get('username')}] ZIP download failed for '{archive}' (rc={rc})",
+                      backup_id=bid)
+            return jsonify(error=berr or out or f"extract failed (rc={rc})"), 400
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+            for root, _dirs, files in os.walk(tmpdir):
+                for fn in sorted(files):
+                    full = os.path.join(root, fn)
+                    rel = os.path.relpath(full, tmpdir).replace("\\", "/")
+                    zf.write(full, arcname=rel)
+        buf.seek(0)
+    log_audit("restore", "DOWNLOADED",
+              f"[{session.get('username')}] downloaded '{archive}.zip'",
+              backup_id=bid)
+    return send_file(buf, mimetype="application/zip", as_attachment=True,
+                     download_name=f"{archive}.zip")
 
 
 @main_bp.get("/api/logs")
