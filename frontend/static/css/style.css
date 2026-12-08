@@ -1,0 +1,17 @@
+body { background: #0f1419; }
+.card { background: #1a1f26; border-color: #2a3139; }
+.stat { font-size: 1.9rem; font-weight: 700; }
+.mono { font-family: ui-monospace, Consolas, monospace; font-size: .85rem; word-break: break-all; }
+.badge-running  { background: #0d6efd; }
+.badge-success  { background: #198754; }
+.badge-failed   { background: #dc3545; }
+.badge-verified { background: #6f42c1; }
+.badge-mismatch { background: #fd7e14; }
+.badge-idle     { background: #6c757d; }
+#logBox { white-space: pre-wrap; }
+.toast { opacity: .95; }
+
+/* Login form overrides */
+.login-input { background: #0f1419; border-color: #2a3139; color: #e6edf3; }
+.login-input:focus { border-color: #0d6efd; box-shadow: 0 0 0 .25rem rgba(13,110,253,.25); }
+.login-label { color: #e6edf3; }

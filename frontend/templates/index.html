@@ -1,0 +1,251 @@
+<!doctype html>
+<html lang="en" data-bs-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BorgWeb — Backup Manager</title>
+<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+<link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
+<link href="/static/css/style.css" rel="stylesheet">
+</head>
+<body>
+<nav class="navbar navbar-expand-lg bg-dark border-bottom">
+  <div class="container-fluid">
+    <span class="navbar-brand mb-0 h1"><i class="bi bi-hdd-network"></i> BorgWeb</span>
+    <div class="d-flex align-items-center gap-3">
+      <span class="text-secondary small d-none d-lg-inline">BorgBackup + SHA-256 integrity</span>
+      <span class="small" id="whoami"></span>
+      <button class="btn btn-sm btn-outline-secondary" id="btnLogout"><i class="bi bi-box-arrow-right"></i> Sign out</button>
+    </div>
+  </div>
+</nav>
+
+<div class="container-fluid py-4">
+  <!-- stats -->
+  <div class="row g-3 mb-4" id="statsRow">
+    <div class="col-md col-6"><div class="card p-3"><div class="text-secondary small">Repositories</div><div class="stat" id="sRepos">–</div></div></div>
+    <div class="col-md col-6"><div class="card p-3"><div class="text-secondary small">Jobs</div><div class="stat" id="sJobs">–</div></div></div>
+    <div class="col-md col-6"><div class="card p-3"><div class="text-secondary small">Backups</div><div class="stat" id="sBackups">–</div></div></div>
+    <div class="col-md col-6"><div class="card p-3"><div class="text-secondary small">Success / Other</div><div class="stat" id="sOk">–</div></div></div>
+    <div class="col-md"><div class="card p-3"><div class="text-secondary small">Backed up</div><div class="stat" id="sSize">–</div></div></div>
+  </div>
+
+  <ul class="nav nav-pills mb-3">
+    <li class="nav-item"><button class="nav-link active" data-bs-toggle="pill" href="#tabRepos">Repositories</button></li>
+    <li class="nav-item"><button class="nav-link" data-bs-toggle="pill" href="#tabJobs">Jobs</button></li>
+    <li class="nav-item"><button class="nav-link" data-bs-toggle="pill" href="#tabBackups">Backups</button></li>
+    <li class="nav-item"><button class="nav-link" data-bs-toggle="pill" href="#tabLogs">Logs</button></li>
+    <li class="nav-item" data-role="admin"><button class="nav-link" data-bs-toggle="pill" href="#tabUsers">Users</button></li>
+    <li class="nav-item"><button class="nav-link" data-bs-toggle="pill" href="#tabVerification"><i class="bi bi-shield-check"></i> Verification</button></li>
+  </ul>
+
+  <div class="tab-content">
+    <!-- repos -->
+    <div class="tab-pane fade show active" id="tabRepos">
+      <div class="card">
+        <div class="card-header d-flex justify-content-between align-items-center">
+          <b>Repositories</b>
+          <button class="btn btn-sm btn-primary" data-bs-toggle="modal" data-bs-target="#repoModal" data-role="admin"><i class="bi bi-plus-lg"></i> Add</button>
+        </div>
+        <div class="table-responsive"><table class="table table-dark table-hover mb-0">
+          <thead><tr><th>Name</th><th>Path</th><th>Encryption</th><th>Jobs</th><th>Last check</th><th></th></tr></thead>
+          <tbody id="repoRows"></tbody>
+        </table></div>
+      </div>
+    </div>
+
+    <!-- jobs -->
+    <div class="tab-pane fade" id="tabJobs">
+      <div class="card">
+        <div class="card-header d-flex justify-content-between align-items-center">
+          <b>Backup jobs</b>
+          <button class="btn btn-sm btn-primary" data-bs-toggle="modal" data-bs-target="#jobModal" data-role="staff"><i class="bi bi-plus-lg"></i> Add</button>
+        </div>
+        <div class="table-responsive"><table class="table table-dark table-hover mb-0">
+          <thead><tr><th>Name</th><th>Repo</th><th>Source</th><th>Compression</th><th>Last run</th><th>Status</th><th></th></tr></thead>
+          <tbody id="jobRows"></tbody>
+        </table></div>
+      </div>
+    </div>
+
+    <!-- backups -->
+    <div class="tab-pane fade" id="tabBackups">
+      <div class="card">
+        <div class="card-header d-flex justify-content-between align-items-center">
+          <b>Backups</b>
+          <button class="btn btn-sm btn-outline-secondary" id="btnRefresh"><i class="bi bi-arrow-clockwise"></i> Refresh</button>
+        </div>
+        <div class="table-responsive"><table class="table table-dark table-hover mb-0">
+          <thead><tr><th>Archive</th><th>Job</th><th>Started</th><th>Finished</th><th>Size</th><th>SHA-256</th><th>Status</th><th></th></tr></thead>
+          <tbody id="backupRows"></tbody>
+        </table></div>
+      </div>
+    </div>
+
+    <!-- logs -->
+    <div class="tab-pane fade" id="tabLogs">
+      <div class="card">
+        <div class="card-header"><b>Logs</b></div>
+        <div class="card-body"><pre id="logBox" class="mono bg-black text-light p-3 rounded" style="max-height:50vh">Loading…</pre></div>
+      </div>
+    </div>
+
+    <!-- users (admin) -->
+    <div class="tab-pane fade" id="tabUsers">
+      <div class="card">
+        <div class="card-header d-flex justify-content-between align-items-center">
+          <b>Users &amp; roles</b>
+          <button class="btn btn-sm btn-primary" data-bs-toggle="modal" data-bs-target="#userModal"><i class="bi bi-person-plus"></i> Add user</button>
+        </div>
+        <div class="table-responsive"><table class="table table-dark table-hover mb-0">
+          <thead><tr><th>Username</th><th>Role</th><th>Created</th><th>Last login</th><th></th></tr></thead>
+          <tbody id="userRows"></tbody>
+        </table></div>
+      </div>
+    </div>
+
+    <!-- verification -->
+    <div class="tab-pane fade" id="tabVerification">
+      <div class="row g-3 mb-3">
+        <div class="col-md-3 col-6"><div class="card p-3 text-center">
+          <div class="text-secondary small"><i class="bi bi-hash"></i> Integrity Verified</div>
+          <div class="stat text-success" id="vVerified">–</div></div></div>
+        <div class="col-md-3 col-6"><div class="card p-3 text-center">
+          <div class="text-secondary small"><i class="bi bi-exclamation-triangle"></i> Open Issues</div>
+          <div class="stat text-warning" id="vIssues">–</div></div></div>
+        <div class="col-md-3 col-6"><div class="card p-3 text-center">
+          <div class="text-secondary small"><i class="bi bi-stopwatch"></i> Avg RTO</div>
+          <div class="stat" id="vAvgRTO">–</div></div></div>
+        <div class="col-md-3 col-6"><div class="card p-3 text-center">
+          <div class="text-secondary small"><i class="bi bi-box-arrow-up-right"></i> Restore Tested</div>
+          <div class="stat" id="vRestoreTested">–</div></div></div>
+      </div>
+
+      <div class="card mb-3">
+        <div class="card-header d-flex justify-content-between align-items-center">
+          <b><i class="bi bi-shield-check"></i> Backup Verification Dashboard</b>
+          <button class="btn btn-sm btn-outline-secondary" onclick="loadVerification()">
+            <i class="bi bi-arrow-clockwise"></i> Refresh
+          </button>
+        </div>
+        <div class="table-responsive">
+          <table class="table table-dark table-hover mb-0 align-middle">
+            <thead><tr>
+              <th>Archive</th>
+              <th>Job</th>
+              <th title="Technique 1 — Manifest &amp; SHA-256 Integrity"><i class="bi bi-hash"></i> Integrity</th>
+              <th title="Technique 2 — Backup Age &amp; Completion"><i class="bi bi-clock-history"></i> Age</th>
+              <th title="Technique 3 — Isolated Restore Test"><i class="bi bi-box-arrow-up-right"></i> Restore</th>
+              <th title="Technique 4 — Recovery Time Objective">RTO</th>
+              <th title="Technique 4 — Recovery Point Objective">RPO</th>
+              <th>Last Checked</th>
+              <th></th>
+            </tr></thead>
+            <tbody id="verificationRows"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <b><i class="bi bi-shield-exclamation"></i> Issue Flags &amp; Audit Log</b>
+          <span class="text-secondary small ms-2">All verification results, restore outcomes &amp; flags</span>
+        </div>
+        <div class="table-responsive">
+          <table class="table table-dark table-hover mb-0">
+            <thead><tr>
+              <th>Backup Archive</th>
+              <th>Status</th>
+              <th>Category</th>
+              <th>Details</th>
+              <th>Checked At</th>
+            </tr></thead>
+            <tbody id="auditRows"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- repo modal -->
+<div class="modal fade" id="repoModal"><div class="modal-dialog modal-dialog-centered">
+  <div class="modal-content bg-dark"><form id="repoForm">
+    <div class="modal-header"><h5 class="modal-title">Add repository</h5>
+      <button class="btn-close btn-close-white" data-bs-dismiss="modal"></button></div>
+    <div class="modal-body">
+      <label class="form-label">Name</label><input name="name" class="form-control mb-2 bg-body text-light">
+      <label class="form-label">Path (WSL path or Windows drive)</label>
+      <input name="path" class="form-control mb-2 bg-body text-light mono" placeholder="/mnt/d/backups/repo" required>
+      <label class="form-label">Encryption</label>
+      <select name="encryption" class="form-select mb-2 bg-body text-light">
+        <option>repokey-blake2</option><option>repokey</option>
+        <option>keyfile-blake2</option><option>keyfile</option><option>none</option>
+      </select>
+      <label class="form-label">Passphrase</label>
+      <input name="passphrase" type="password" class="form-control bg-body text-light">
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+      <button class="btn btn-primary" type="submit">Create</button>
+    </div>
+  </form></div></div></div>
+
+<!-- job modal -->
+<div class="modal fade" id="jobModal"><div class="modal-dialog modal-dialog-centered">
+  <div class="modal-content bg-dark"><form id="jobForm">
+    <div class="modal-header"><h5 class="modal-title">Add backup job</h5>
+      <button class="btn-close btn-close-white" data-bs-dismiss="modal"></button></div>
+    <div class="modal-body">
+      <label class="form-label">Job name</label><input name="name" class="form-control mb-2 bg-body text-light" required>
+      <label class="form-label">Repository</label><select name="repo_id" class="form-select mb-2 bg-body text-light" required></select>
+      <label class="form-label">Source path</label><input name="source_path" class="form-control mb-2 bg-body text-light mono" placeholder="/mnt/d/data" required>
+      <label class="form-label">Exclude patterns (one per line)</label>
+      <textarea name="exclude" class="form-control bg-body text-light mono" rows="2"></textarea>
+      <label class="form-label">Compression</label>
+      <select name="compression" class="form-select bg-body text-light">
+        <option>lz4</option><option>zstd</option><option>zlib</option><option>none</option>
+      </select>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+      <button class="btn btn-primary" type="submit">Add job</button>
+    </div>
+  </form></div></div></div>
+
+<!-- user modal -->
+<div class="modal fade" id="userModal"><div class="modal-dialog modal-dialog-centered">
+  <div class="modal-content bg-dark"><form id="userForm">
+    <div class="modal-header"><h5 class="modal-title">Add user</h5>
+      <button class="btn-close btn-close-white" data-bs-dismiss="modal"></button></div>
+    <div class="modal-body">
+      <label class="form-label">Username</label><input name="username" class="form-control mb-2 bg-body text-light" required>
+      <label class="form-label">Password</label><input name="password" type="password" class="form-control mb-2 bg-body text-light" required>
+      <label class="form-label">Role</label>
+      <select name="role" class="form-select bg-body text-light">
+        <option value="viewer">viewer — read-only (auditor)</option>
+        <option value="staff">staff — run checks, verify, restore tests</option>
+        <option value="admin">admin — settings, repositories, users</option>
+      </select>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+      <button class="btn btn-primary" type="submit">Create user</button>
+    </div>
+  </form></div></div></div>
+
+<!-- log viewer modal -->
+<div class="modal fade" id="logModal"><div class="modal-dialog modal-xl modal-dialog-centered">
+  <div class="modal-content bg-dark">
+    <div class="modal-header"><h5 class="modal-title" id="logTitle">Log</h5>
+      <button class="btn-close btn-close-white" data-bs-dismiss="modal"></button></div>
+    <div class="modal-body"><pre id="logBody" class="mono bg-black text-light p-3 rounded" style="max-height:60vh"></pre></div>
+  </div></div></div>
+
+<div id="toasts" class="toast-container position-fixed bottom-0 end-0 p-3"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+<script src="/static/js/app.js"></script>
+<script src="/static/js/verification.js"></script>
+</body>
+</html>
