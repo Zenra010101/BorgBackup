@@ -8,3 +8,8 @@ manifests/
 restores/
 .freebuff/
 .idea/
+.env
+deploy/
+DEPLOY.md
+
+

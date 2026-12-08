@@ -1,0 +1,20 @@
+services:
+  borgweb:
+    build: .
+    container_name: borgweb
+    restart: unless-stopped
+    ports:
+      - "5000:5000"
+    environment:
+      BORGWEB_ADMIN_PASSWORD: "${BORGWEB_ADMIN_PASSWORD:-admin}"
+      BORGWEB_STAFF_PASSWORD: "${BORGWEB_STAFF_PASSWORD:-staff}"
+      BORGWEB_VIEWER_PASSWORD: "${BORGWEB_VIEWER_PASSWORD:-viewer}"
+    volumes:
+      - ./data:/app/data
+      - ./secrets:/app/secrets
+      - ./logs:/app/logs
+      - ./manifests:/app/manifests
+      - ./restores:/app/restores
+      # Mount host directories you want to back up or store Borg repos in:
+      # - /path/to/borg_repos:/backups
+      # - /path/to/source_data:/source:ro
