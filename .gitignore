@@ -1,10 +1,13 @@
 venv/
 __pycache__/
 *.py[cod]
-secrets/
+secrets/*
+!secrets/.gitkeep
 data/
-logs/
-manifests/
+logs/*
+!logs/.gitkeep
+manifests/*
+!manifests/.gitkeep
 restores/*
 !restores/.gitkeep
 .freebuff/
