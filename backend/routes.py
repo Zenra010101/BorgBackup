@@ -7,11 +7,12 @@ import threading
 from datetime import datetime, timezone
 
 from flask import Blueprint, jsonify, redirect, render_template, request, session
+from werkzeug.utils import secure_filename
 
 from . import borg_engine, verification
 from .auth import _require
-from .config import LOG_DIR, MANIFEST_DIR, SECRETS_DIR, _WSL
-from .db import db, now
+from .config import BASE_DIR, LOG_DIR, MANIFEST_DIR, SECRETS_DIR, _WSL
+from .db import db, log_audit, now
 
 main_bp = Blueprint("main", __name__)
 
@@ -38,6 +39,7 @@ def api_generate_warnings():
     if err:
         return err
     summary = verification.generate_warnings()
+    log_audit("warning", "GENERATED", f"[{session.get('username')}] generated warnings: {summary}")
     return jsonify(ok=True, summary=summary)
 
 
@@ -50,6 +52,7 @@ def api_warn_ack(wid):
     conn.execute("UPDATE warnings SET acknowledged=1, acknowledged_by=?, acknowledged_at=? WHERE id=?",
                  (session["user_id"], now(), wid))
     conn.commit()
+    log_audit("warning", "ACKNOWLEDGED", f"[{session.get('username')}] acknowledged warning #{wid}")
     return jsonify(ok=True)
 
 
@@ -176,6 +179,78 @@ def api_stats():
     })
 
 
+def _list_subdirs(root):
+    """Return sorted immediate non-hidden subdirectories of `root` if it exists."""
+    if not os.path.isdir(root):
+        return []
+    try:
+        return [
+            os.path.join(root, d).replace("\\", "/")
+            for d in sorted(os.listdir(root))
+            if os.path.isdir(os.path.join(root, d)) and not d.startswith(".")
+        ]
+    except OSError:
+        return []
+
+
+@main_bp.get("/api/paths")
+def api_paths():
+    """Return suggested repository and source directory paths for UI dropdowns."""
+    existing_repos = {r["path"] for r in db().execute("SELECT path FROM repos").fetchall()}
+    repo_candidates = []
+    backups_dir = os.path.join(BASE_DIR, "backups").replace("\\", "/")
+    os.makedirs(backups_dir, exist_ok=True)
+    for base in ("/backups", backups_dir):
+        if os.path.isdir(base):
+            for i in range(1, 6):
+                cand = f"{base}/repo-{i}"
+                if cand not in existing_repos and cand not in repo_candidates:
+                    repo_candidates.append(cand)
+            for sub in _list_subdirs(base):
+                if sub not in existing_repos and sub not in repo_candidates:
+                    repo_candidates.append(sub)
+
+    source_candidates = []
+    jobs_dir = os.path.join(BASE_DIR, "jobs").replace("\\", "/")
+    os.makedirs(jobs_dir, exist_ok=True)
+    for base in ("/source", BASE_DIR.replace("\\", "/")):
+        if os.path.isdir(base):
+            if base not in source_candidates:
+                source_candidates.append(base)
+            for sub in _list_subdirs(base):
+                if sub not in source_candidates:
+                    source_candidates.append(sub)
+    for mnt in _list_subdirs("/mnt"):
+        if mnt not in source_candidates:
+            source_candidates.append(mnt)
+    for row in db().execute("SELECT DISTINCT source_path FROM jobs").fetchall():
+        sp = row["source_path"]
+        if sp and os.path.isdir(sp) and sp not in source_candidates:
+            source_candidates.append(sp)
+
+    return jsonify(repo_paths=repo_candidates, source_paths=source_candidates)
+
+
+@main_bp.post("/api/upload")
+def api_upload_source():
+    """Upload a specific file from the browser file picker into BASE_DIR/jobs."""
+    err = _require("staff")
+    if err:
+        return err
+    f = request.files.get("file")
+    if not f or not f.filename:
+        return jsonify(error="no file selected"), 400
+    fname = secure_filename(f.filename)
+    if not fname:
+        return jsonify(error="invalid filename"), 400
+    jobs_dir = os.path.join(BASE_DIR, "jobs")
+    os.makedirs(jobs_dir, exist_ok=True)
+    dest = os.path.join(jobs_dir, fname).replace("\\", "/")
+    f.save(dest)
+    log_audit("job", "UPLOADED", f"[{session.get('username')}] uploaded '{fname}' -> {dest}")
+    return jsonify(ok=True, path=dest, name=fname), 201
+
+
 @main_bp.get("/api/repos")
 def api_repos():
     rows = db().execute(
@@ -196,18 +271,33 @@ def api_repo_create():
         return jsonify(error="path required"), 400
     if db().execute("SELECT id FROM repos WHERE name=? OR path=?", (name, path)).fetchone():
         return jsonify(error="repository name or path already exists"), 400
+    if os.name != "nt" and not _WSL:
+        parent = os.path.dirname(path.rstrip("/"))
+        if parent:
+            try:
+                os.makedirs(parent, exist_ok=True)
+            except OSError as exc:
+                return jsonify(id=None, rc=1, ok=False, out="", err=str(exc)), 400
+    enc = d.get("encryption", "repokey-blake2")
+    if enc not in ("repokey-blake2", "repokey", "keyfile-blake2", "keyfile", "none"):
+        return jsonify(error="invalid encryption mode", err="invalid encryption mode"), 400
+    passphrase = d.get("passphrase", "")
+    if enc != "none" and not passphrase:
+        return jsonify(error="passphrase required for encrypted repository",
+                       err="passphrase required for encrypted repository"), 400
     rc, out, err = borg_engine.borg(
-        "init", "--encryption=" + d.get("encryption", "repokey-blake2"),
-        borg_engine.to_borg_path(path), passphrase=d.get("passphrase", ""))
+        "init", "--encryption=" + enc,
+        borg_engine.to_borg_path(path), passphrase=passphrase)
     if rc != 0:
         return jsonify(id=None, rc=rc, ok=False, out=out, err=err), 400
-    db().execute("INSERT INTO repos(name,path,created_at,last_check) VALUES(?,?,?,?)",
-                 (name, path, now(), now()))
+    db().execute("INSERT INTO repos(name,path,encryption,created_at,last_check) VALUES(?,?,?,?,?)",
+                 (name, path, enc, now(), now()))
     rid = db().execute("SELECT id FROM repos WHERE path=?", (path,)).fetchone()["id"]
     if d.get("passphrase"):
         with open(os.path.join(SECRETS_DIR, f"repo_{rid}.key"), "w") as fh:
             fh.write(d["passphrase"])
     db().commit()
+    log_audit("repo", "CREATED", f"[{session.get('username')}] created repo '{name}' at {path} ({enc})")
     return jsonify(id=rid, rc=rc, ok=True, out=out, err=err), 201
 
 
@@ -224,6 +314,8 @@ def api_repo_check(rid):
         passphrase=borg_engine.repo_passphrase(rid))
     db().execute("UPDATE repos SET last_check=? WHERE id=?", (now(), rid))
     db().commit()
+    log_audit("repo", "SUCCESS" if rc == 0 else "FAILED",
+              f"[{session.get('username')}] checked repo '{repo['name']}' (rc={rc})")
     return jsonify(ok=rc == 0, rc=rc, out=out, err=err)
 
 
@@ -234,6 +326,7 @@ def api_repo_delete(rid):
         return err
     db().execute("DELETE FROM repos WHERE id=?", (rid,))
     db().commit()
+    log_audit("repo", "DELETED", f"[{session.get('username')}] deleted repo #{rid}")
     return jsonify(ok=True)
 
 
@@ -260,6 +353,7 @@ def api_job_create():
         (d["name"], d["repo_id"], d["source_path"], d.get("exclude", ""),
          d.get("compression", "lz4"), now()))
     db().commit()
+    log_audit("job", "CREATED", f"[{session.get('username')}] created job '{d['name']}' (repo #{d['repo_id']}, source={d['source_path']})")
     return jsonify(ok=True), 201
 
 
@@ -270,6 +364,7 @@ def api_job_delete(jid):
         return err
     db().execute("DELETE FROM jobs WHERE id=?", (jid,))
     db().commit()
+    log_audit("job", "DELETED", f"[{session.get('username')}] deleted job #{jid}")
     return jsonify(ok=True)
 
 
@@ -280,6 +375,7 @@ def api_job_run(jid):
         return err
     db().execute("UPDATE jobs SET last_status='running' WHERE id=?", (jid,))
     db().commit()
+    log_audit("backup", "STARTED", f"[{session.get('username')}] started backup job #{jid}")
     threading.Thread(target=borg_engine.run_backup, args=(jid,), daemon=True).start()
     return jsonify(ok=True, started=True)
 
@@ -340,6 +436,12 @@ def api_restore():
         " WHERE j.id=?", (d.get("job_id"),)).fetchone()
     if not job:
         return jsonify(error="job not found"), 404
+    brow = db().execute(
+        "SELECT id, status FROM backups WHERE job_id=? AND archive=?",
+        (job["id"], archive),
+    ).fetchone()
+    if not brow or brow["status"] != "verified":
+        return jsonify(error="backup must be SHA-256 verified before restoring"), 400
     try:
         target = borg_engine.confined_restore_target((d.get("target") or "").strip(), archive)
     except ValueError as exc:
@@ -375,6 +477,10 @@ def api_restore():
             if got.get(name) == digest:
                 matched += 1
         verified = {"checked": checked, "matched": matched}
+    brow = db().execute("SELECT id FROM backups WHERE archive=?", (archive,)).fetchone()
+    log_audit("restore", "SUCCESS" if rc == 0 else "FAILED",
+              f"[{session.get('username')}] restored '{archive}' to {target} (verified {verified['matched']}/{verified['checked']})",
+              backup_id=brow["id"] if brow else None)
     return jsonify(ok=rc == 0, rc=rc, out=out, err=err, verified=verified,
                    target=target)
 

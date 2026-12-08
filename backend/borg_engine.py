@@ -10,7 +10,7 @@ from datetime import datetime, timezone
 
 from .config import (DB_PATH, LOG_DIR, MANIFEST_DIR, RESTORE_ROOT, SECRETS_DIR,
                      _WIN_PATH, _WSL)
-from .db import now, sha256_file
+from .db import log_audit, now, sha256_file
 
 _SAFE_NAME = re.compile(r"[^A-Za-z0-9._-]+")
 
@@ -88,6 +88,13 @@ def walk_hash(source):
             return json.loads(proc.stdout)
         raise RuntimeError("WSL walk_hash failed: " + proc.stderr[:500])
 
+    if os.path.isfile(source):
+        return [{
+            "path": os.path.basename(source),
+            "size": os.path.getsize(source),
+            "sha256": sha256_file(source),
+        }]
+
     entries = []
     for root, _dirs, files in os.walk(source):
         for fn in sorted(files):
@@ -122,6 +129,7 @@ def run_backup(job_id):
                 "UPDATE backups SET status='failed' WHERE job_id=? AND status='running'",
                 (job_id,))
             conn.commit()
+            log_audit("backup", "FAILED", f"job #{job_id} failed: {exc}", conn=conn)
         except Exception:
             pass
         with open(os.path.join(LOG_DIR, f"error_{job_id}.log"), "a") as fh:
@@ -140,10 +148,11 @@ def _run_backup(conn, job_id):
     log_path = os.path.join(LOG_DIR, f"backup_{archive}.log")
     started = now()
     conn.execute("UPDATE jobs SET last_status='running' WHERE id=?", (job_id,))
-    conn.execute(
+    cur = conn.execute(
         "INSERT INTO backups(job_id,archive,started_at,status,log_file)"
         " VALUES(?,?,?,'running',?)",
         (job_id, archive, started, os.path.basename(log_path)))
+    backup_id = cur.lastrowid
     conn.commit()
     with open(log_path, "w") as log:
         def write(msg):
@@ -191,3 +200,7 @@ def _run_backup(conn, job_id):
             conn.execute("UPDATE backups SET sha256=? WHERE archive=? AND job_id=?",
                          (manifest, archive, jid))
         conn.commit()
+        nfiles = astats.get("nfiles") or len(entries)
+        log_audit("backup", "SUCCESS" if ok else "FAILED",
+                  f"job '{dbrow['name']}' archive '{archive}' (files={nfiles}, rc={rc})",
+                  backup_id=backup_id, conn=conn)

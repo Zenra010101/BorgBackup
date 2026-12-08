@@ -142,6 +142,17 @@ def close_db(_exc):
         conn.close()
 
 
+def log_audit(category, status, details="", backup_id=None, conn=None):
+    """Persist a transaction or verification event to audit_logs."""
+    c = conn or db()
+    c.execute(
+        "INSERT INTO audit_logs(backup_id, status, category, checked_at, details)"
+        " VALUES(?,?,?,?,?)",
+        (backup_id, status, category, now(), details),
+    )
+    c.commit()
+
+
 def init_db():
     conn = sqlite3.connect(DB_PATH)
     conn.executescript(SCHEMA)

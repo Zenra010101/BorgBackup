@@ -13,7 +13,7 @@ COPY app.py .
 COPY backend/ backend/
 COPY frontend/ frontend/
 
-RUN mkdir -p /app/data /app/logs /app/manifests /app/secrets /app/restores
+RUN mkdir -p /app/data /app/logs /app/manifests /app/secrets /app/restores /app/backups /app/jobs
 
 EXPOSE 5000
 

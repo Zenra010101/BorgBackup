@@ -85,8 +85,14 @@
     <!-- logs -->
     <div class="tab-pane fade" id="tabLogs">
       <div class="card">
-        <div class="card-header"><b>Logs</b></div>
-        <div class="card-body"><pre id="logBox" class="mono bg-black text-light p-3 rounded" style="max-height:50vh">Loading…</pre></div>
+        <div class="card-header d-flex justify-content-between align-items-center">
+          <b>Audit Logs</b>
+          <span class="text-secondary small">All system &amp; backup transactions</span>
+        </div>
+        <div class="table-responsive"><table class="table table-dark table-hover mb-0">
+          <thead><tr><th>Time</th><th>Category</th><th>Status</th><th>Archive</th><th>Details</th></tr></thead>
+          <tbody id="auditLogRows"></tbody>
+        </table></div>
       </div>
     </div>
 
@@ -176,7 +182,8 @@
     <div class="modal-body">
       <label class="form-label">Name</label><input name="name" class="form-control mb-2 bg-body text-light">
       <label class="form-label">Path (WSL path or Windows drive)</label>
-      <input name="path" class="form-control mb-2 bg-body text-light mono" placeholder="/mnt/d/backups/repo" required>
+      <select id="repoPathSelect" class="form-select mb-2 bg-body text-light mono"></select>
+      <input name="path" id="repoPathInput" class="form-control mb-2 bg-body text-light mono d-none" placeholder="/app/backups/my-repo" required>
       <label class="form-label">Encryption</label>
       <select name="encryption" class="form-select mb-2 bg-body text-light">
         <option>repokey-blake2</option><option>repokey</option>
@@ -199,7 +206,9 @@
     <div class="modal-body">
       <label class="form-label">Job name</label><input name="name" class="form-control mb-2 bg-body text-light" required>
       <label class="form-label">Repository</label><select name="repo_id" class="form-select mb-2 bg-body text-light" required></select>
-      <label class="form-label">Source path</label><input name="source_path" class="form-control mb-2 bg-body text-light mono" placeholder="/mnt/d/data" required>
+      <label class="form-label">Source file / path</label>
+      <input type="file" id="jobFilePicker" class="form-control mb-2 bg-body text-light">
+      <input name="source_path" id="jobSourceInput" class="form-control mb-2 bg-body text-light mono" placeholder="/app/jobs/selected-file" required>
       <label class="form-label">Exclude patterns (one per line)</label>
       <textarea name="exclude" class="form-control bg-body text-light mono" rows="2"></textarea>
       <label class="form-label">Compression</label>

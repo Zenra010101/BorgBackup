@@ -11,5 +11,9 @@ restores/
 .env
 deploy/
 DEPLOY.md
+backups/*
+!backups/.gitkeep
+jobs/*
+!jobs/.gitkeep
 
 

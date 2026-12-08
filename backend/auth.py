@@ -5,7 +5,7 @@ from functools import wraps
 from flask import Blueprint, jsonify, redirect, render_template, request, session
 from werkzeug.security import check_password_hash, generate_password_hash
 
-from .db import db, now
+from .db import db, log_audit, now
 
 auth_bp = Blueprint("auth", __name__)
 
@@ -60,6 +60,7 @@ def api_login():
     password = d.get("password") or ""
     u = db().execute("SELECT * FROM users WHERE username=?", (username,)).fetchone()
     if not u or not check_password_hash(u["password_hash"], password):
+        log_audit("auth", "FAILED", f"login failed for '{username}'")
         return jsonify(ok=False, error="invalid credentials"), 401
     session.clear()
     session["user_id"] = u["id"]
@@ -67,12 +68,16 @@ def api_login():
     session["role"] = u["role"]
     db().execute("UPDATE users SET last_login=? WHERE id=?", (now(), u["id"]))
     db().commit()
+    log_audit("auth", "LOGIN", f"user '{u['username']}' ({u['role']}) signed in")
     return jsonify(ok=True, role=u["role"])
 
 
 @auth_bp.post("/api/logout")
 def api_logout():
+    uname = session.get("username")
     session.clear()
+    if uname:
+        log_audit("auth", "LOGOUT", f"user '{uname}' signed out")
     return jsonify(ok=True)
 
 
@@ -113,6 +118,7 @@ def api_user_create():
         db().commit()
     except sqlite3.IntegrityError:
         return jsonify(error="user already exists"), 400
+    log_audit("user", "CREATED", f"[{session.get('username')}] created user '{username}' ({role})")
     return jsonify(ok=True), 201
 
 
@@ -136,6 +142,7 @@ def api_user_update(uid):
     vals.append(uid)
     db().execute(f"UPDATE users SET {','.join(fields)} WHERE id=?", vals)
     db().commit()
+    log_audit("user", "UPDATED", f"[{session.get('username')}] updated user #{uid}")
     return jsonify(ok=True)
 
 
@@ -148,6 +155,7 @@ def api_user_delete(uid):
         return jsonify(error="cannot delete yourself"), 400
     db().execute("DELETE FROM users WHERE id=?", (uid,))
     db().commit()
+    log_audit("user", "DELETED", f"[{session.get('username')}] deleted user #{uid}")
     return jsonify(ok=True)
 
 
@@ -182,4 +190,5 @@ def api_settings_update():
     conn = db()
     conn.execute(f"UPDATE settings SET {','.join(fields)} WHERE id=1", vals)
     conn.commit()
+    log_audit("settings", "UPDATED", f"[{session.get('username')}] updated system settings")
     return jsonify(ok=True)

@@ -54,6 +54,11 @@ async function loadRepos() {
     repos.map(r => `<option value="${r.id}">${esc(r.name)} (${esc(r.path)})</option>`).join('');
 }
 
+function jobRunBtn(j) {
+  if (j.last_status === 'success') return '';
+  return `<button class="btn btn-sm btn-success" title="Run now" onclick="runJob(${j.id})"><i class="bi bi-play-fill"></i></button>`;
+}
+
 async function loadJobs() {
   const jobs = await api('/api/jobs');
   $('#jobRows').innerHTML = jobs.map(j => `
@@ -61,10 +66,22 @@ async function loadJobs() {
       <td>${esc(j.compression)}</td><td>${fmtDT(j.last_run)}</td>
       <td><span class="badge badge-${esc(j.last_status || 'idle')}">${esc(j.last_status || 'idle')}</span></td>
       <td class="text-nowrap">
-        ${can('staff') ? `<button class="btn btn-sm btn-success" title="Run now" onclick="runJob(${j.id})"><i class="bi bi-play-fill"></i></button>
+        ${can('staff') ? `${jobRunBtn(j)}
         <button class="btn btn-sm btn-outline-secondary" title="Archives" onclick="archives(${j.id})"><i class="bi bi-list"></i></button>
         <button class="btn btn-sm btn-outline-danger" title="Delete" onclick="delJob(${j.id})"><i class="bi bi-trash"></i></button>` : '<span class="text-secondary small">—</span>'}
       </td></tr>`).join('') || '<tr><td colspan="7" class="text-center text-secondary">No jobs yet</td></tr>';
+}
+
+function backupVerifyBtn(b) {
+  if (b.status === 'verified') return '';
+  return `<button class="btn btn-sm btn-outline-warning" title="Verify SHA-256" onclick="verify(${b.id})"><i class="bi bi-hash"></i></button>`;
+}
+
+function backupRestoreBtn(b) {
+  if (b.status !== 'verified') {
+    return `<button class="btn btn-sm btn-outline-secondary" title="Verify SHA-256 before restoring" disabled><i class="bi bi-download"></i></button>`;
+  }
+  return `<button class="btn btn-sm btn-outline-primary" title="Restore" data-archive="${esc(b.archive)}" data-status="${esc(b.status)}" onclick="restore(${b.job_id}, this)"><i class="bi bi-download"></i></button>`;
 }
 
 async function loadBackups() {
@@ -77,8 +94,8 @@ async function loadBackups() {
       <td><span class="badge badge-${esc(b.status)}">${esc(b.status)}</span></td>
       <td class="text-nowrap">
         ${can('staff') ? `<button class="btn btn-sm btn-outline-info" title="Log" onclick="showLog(${b.id})"><i class="bi bi-terminal"></i></button>
-        <button class="btn btn-sm btn-outline-warning" title="Verify SHA-256" onclick="verify(${b.id})"><i class="bi bi-hash"></i></button>
-        <button class="btn btn-sm btn-outline-primary" title="Restore" data-archive="${esc(b.archive)}" onclick="restore(${b.job_id}, this)"><i class="bi bi-download"></i></button>` : '<span class="text-secondary small">—</span>'}
+        ${backupVerifyBtn(b)}
+        ${backupRestoreBtn(b)}` : '<span class="text-secondary small">—</span>'}
       </td></tr>`).join('') || '<tr><td colspan="8" class="text-center text-secondary">No backups yet</td></tr>';
 }
 
@@ -90,7 +107,12 @@ async function delRepo(id) { if (confirm('Delete repository record?')) { await a
 async function delJob(id) { if (confirm('Delete job?')) { await api('/api/jobs/' + id, 'DELETE'); refreshAll(); } }
 async function runJob(id) {
   const r = await api(`/api/jobs/${id}/run`, 'POST');
-  if (r.ok) { toast('Backup started'); loadBackups(); }
+  if (r.ok) {
+    toast('Backup started');
+    loadJobs();
+    loadBackups();
+    setTimeout(() => { loadJobs(); loadBackups(); loadStats(); }, 1500);
+  }
 }
 function archives(id) {
   api(`/api/jobs/${id}/archives`).then(d => {
@@ -113,6 +135,10 @@ async function verify(id) {
   loadBackups();
 }
 function restore(id, el) {
+  if (el.dataset.status !== 'verified') {
+    toast('Backup must be SHA-256 verified before restoring', false);
+    return;
+  }
   const archive = el.dataset.archive;
   if (!confirm('Restore archive "' + archive + '" into the sandboxed restore area?')) return;
   api('/api/restore', 'POST', { job_id: id, archive }).then(r => {
@@ -123,12 +149,22 @@ function restore(id, el) {
 }
 
 async function loadLogs() {
-  const logs = await api('/api/logs', 'GET', undefined, true);
-  if (!Array.isArray(logs)) { $('#logBox').textContent = '(backup logs require staff access)'; return; }
-  const latest = logs[0];
-  if (!latest) { $('#logBox').textContent = '(no logs)'; return; }
-  const d = await api('/api/logs/' + latest.name, 'GET', undefined, true);
-  $('#logBox').textContent = d.content || '(empty)';
+  const rows = await api('/api/verification/audit-logs', 'GET', undefined, true);
+  if (!Array.isArray(rows)) return;
+  const badgeFor = s => {
+    if (['SUCCESS', 'VERIFIED', 'CREATED', 'LOGIN'].includes(s)) return 'bg-success';
+    if (['FAILED', 'INCONSISTENT', 'DELETED', 'MISSING'].includes(s)) return 'bg-danger';
+    if (['OUTDATED', 'INCOMPLETE'].includes(s)) return 'bg-warning text-dark';
+    return 'bg-info text-dark';
+  };
+  $('#auditLogRows').innerHTML = rows.map(a => `
+    <tr>
+      <td class="text-nowrap">${fmtDT(a.checked_at)}</td>
+      <td><span class="badge bg-secondary">${esc(a.category)}</span></td>
+      <td><span class="badge ${badgeFor(a.status)}">${esc(a.status)}</span></td>
+      <td class="mono">${esc(a.archive || (a.backup_id ? '#' + a.backup_id : '—'))}</td>
+      <td>${esc(a.details || '')}</td>
+    </tr>`).join('') || '<tr><td colspan="5" class="text-center text-secondary">No audit logs yet</td></tr>';
 }
 
 async function loadUsers() {
@@ -164,22 +200,72 @@ async function delUser(id) {
   if (r.ok) { toast('User deleted'); loadUsers(); }
 }
 
-async function refreshAll() {
-  await Promise.all([loadStats(), loadRepos(), loadJobs(), loadBackups(), loadLogs()]);
+function bindPathSelect(selectSel, inputSel, paths) {
+  const sel = $(selectSel);
+  const inp = $(inputSel);
+  sel.innerHTML = paths.map(p => `<option value="${esc(p)}">${esc(p)}</option>`).join('') +
+    '<option value="__custom__">Custom path...</option>';
+  const sync = () => {
+    if (sel.value === '__custom__') {
+      inp.classList.remove('d-none');
+      if (paths.includes(inp.value)) inp.value = '';
+      inp.focus();
+    } else {
+      inp.classList.add('d-none');
+      inp.value = sel.value;
+    }
+  };
+  sel.onchange = sync;
+  sync();
 }
+
+async function loadPaths() {
+  const p = await api('/api/paths', 'GET', undefined, true);
+  bindPathSelect('#repoPathSelect', '#repoPathInput', p.repo_paths || []);
+}
+
+$('#jobFilePicker').addEventListener('change', async e => {
+  const file = e.target.files[0];
+  if (!file) return;
+  const fd = new FormData();
+  fd.append('file', file);
+  const res = await fetch('/api/upload', { method: 'POST', body: fd });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.ok) {
+    toast(data.error || 'File upload failed', false);
+    return;
+  }
+  $('#jobSourceInput').value = data.path;
+  toast('Selected file ready: ' + data.name);
+});
+
+async function refreshAll() {
+  await Promise.all([loadStats(), loadRepos(), loadJobs(), loadBackups(), loadLogs(), loadPaths()]);
+}
+
+const repoEnc = $('#repoForm [name=encryption]');
+const repoPass = $('#repoForm [name=passphrase]');
+function syncRepoEnc() {
+  const none = repoEnc.value === 'none';
+  repoPass.disabled = none;
+  repoPass.required = !none;
+  if (none) repoPass.value = '';
+}
+repoEnc.addEventListener('change', syncRepoEnc);
+syncRepoEnc();
 
 $('#repoForm').addEventListener('submit', async e => {
   e.preventDefault();
   const f = Object.fromEntries(new FormData(e.target));
   const r = await api('/api/repos', 'POST', f);
-  if (r.ok !== false && r.id) { toast('Repository created'); e.target.reset(); $('#repoModal').classList.remove('show'); document.querySelector('.modal-backdrop')?.remove(); loadRepos(); }
-  else toast('Create failed: ' + (r.err || r.out || ''), false);
+  if (r.ok !== false && r.id) { toast('Repository created'); e.target.reset(); syncRepoEnc(); $('#repoModal').classList.remove('show'); document.querySelector('.modal-backdrop')?.remove(); loadRepos(); loadPaths(); }
+  else toast('Create failed: ' + (r.err || r.error || r.out || ''), false);
 });
 $('#jobForm').addEventListener('submit', async e => {
   e.preventDefault();
   const f = Object.fromEntries(new FormData(e.target));
   const r = await api('/api/jobs', 'POST', f);
-  if (r.ok) { toast('Job added'); e.target.reset(); $('#jobModal').classList.remove('show'); document.querySelector('.modal-backdrop')?.remove(); loadJobs(); }
+  if (r.ok) { toast('Job added'); e.target.reset(); $('#jobModal').classList.remove('show'); document.querySelector('.modal-backdrop')?.remove(); loadJobs(); loadLogs(); }
 });
 $('#userForm').addEventListener('submit', async e => {
   e.preventDefault();
@@ -197,6 +283,6 @@ $('#btnLogout').onclick = async () => { await api('/api/logout', 'POST'); locati
   applyRole();
   await refreshAll();
   if (can('admin')) loadUsers();
-  setInterval(loadBackups, 5000);
+  setInterval(() => { loadBackups(); loadJobs(); loadLogs(); }, 5000);
   setInterval(loadStats, 10000);
 })();
